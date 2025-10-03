@@ -8,8 +8,15 @@
 import UIKit
 import AVFoundation
 
-protocol ScannerVCDelegate: class {
+enum cameraError: String {
+    case invalidDeviceInput = "No se pudo acceder a la camara"
+    case invalidScannedValue = "No se pudo escanear el codigo"
+}
+
+
+protocol ScannerVCDelegate: AnyObject {
     func didFind(barCode: String)
+    func didSurface(error: cameraError)
 }
 
 final class ScannerVC: UIViewController {
@@ -25,8 +32,27 @@ final class ScannerVC: UIViewController {
     required init?(coder: NSCoder) {
         fatalError("Init(coder:) has not been implemented")
     }
+    
+    
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        setupCaptureSession()
+    }
+    
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        
+        guard let previewLawyer = previewLawyer else {
+            scannerDelegate?.didSurface(error: .invalidDeviceInput)
+            return }
+        
+        previewLawyer.frame = view.bounds
+    }
+    
+    
     private func setupCaptureSession(){
         guard let videoCaptureDevice = AVCaptureDevice.default(for: .video) else{
+            scannerDelegate?.didSurface(error: .invalidDeviceInput)
             return
         }
         let videoInput: AVCaptureDeviceInput
@@ -34,12 +60,14 @@ final class ScannerVC: UIViewController {
         do{
             try videoInput = AVCaptureDeviceInput(device: videoCaptureDevice)
         } catch {
+            scannerDelegate?.didSurface(error: .invalidDeviceInput)
             return
         }
         
         if captureSession.canAddInput(videoInput){
             captureSession.addInput(videoInput)
         }else {
+            scannerDelegate?.didSurface(error: .invalidScannedValue)
             return
         }
         
@@ -65,9 +93,18 @@ final class ScannerVC: UIViewController {
 
 extension ScannerVC : AVCaptureMetadataOutputObjectsDelegate {
     func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
-        guard let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject else { return }
-        guard let machineReadableCodeObject = object as? AVMetadataMachineReadableCodeObject else { return }
-        guard let barcode = machineReadableCodeObject.stringValue else { return }
+        guard let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject else {
+            scannerDelegate?.didSurface(error: .invalidScannedValue)
+            return }
+        guard let machineReadableCodeObject = object as? AVMetadataMachineReadableCodeObject else {
+            scannerDelegate?.didSurface(error: .invalidDeviceInput)
+            return }
+        guard let barcode = machineReadableCodeObject.stringValue else {
+            scannerDelegate?.didSurface(error: .invalidDeviceInput)
+            return }
+        
+        
+        captureSession.stopRunning()
         scannerDelegate?.didFind(barCode: barcode)
     }
 }
